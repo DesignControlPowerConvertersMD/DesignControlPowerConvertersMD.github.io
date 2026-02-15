@@ -1,0 +1,29 @@
+---
+title: "Prototyping Power"
+subtitle: "Insights into Power Electronics, Embedded Systems, and Control Theory"
+description: "A blog exploring the intersection of power electronics and FPGA design."
+about:
+  template: jolla # Options: jolla, trestles, solana, marquee, or broadside
+
+listing:
+  contents: posts
+  sort: "date desc"
+  type: default # 'default' shows a list with descriptions; 'grid' shows cards
+  categories: true
+  sort-ui: true
+  filter-ui: true
+  feed: true # Generates an RSS feed for your followers
+
+page-layout: full
+title-block-banner: true
+---
+
+Welcome to **Prototyping Power**. This site documents some projects I have undertaken that I thought would be good to share and document.
+It keeps me honest and hopefully the people that land here will find the topics of interest to them.
+
+I am a Power Electronics Engineer and I enjoy working on the bridge of converter design and controls.  
+Blog posts will cover topics from embedded systems and control to board layout, design, and and analysis. I will cover all types of topologies.
+
+---
+
+## Recent Posts
