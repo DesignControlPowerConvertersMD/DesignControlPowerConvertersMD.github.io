@@ -1,0 +1,599 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss  xmlns:atom="http://www.w3.org/2005/Atom" 
+      xmlns:media="http://search.yahoo.com/mrss/" 
+      xmlns:content="http://purl.org/rss/1.0/modules/content/" 
+      xmlns:dc="http://purl.org/dc/elements/1.1/" 
+      version="2.0">
+<channel>
+<title>Prototyping Power</title>
+<link>https://DesignControlPowerConvertersMD.github.io/</link>
+<atom:link href="https://DesignControlPowerConvertersMD.github.io/index.xml" rel="self" type="application/rss+xml"/>
+<description>A blog exploring the intersection of power electronics and FPGA design.</description>
+<generator>quarto-1.8.27</generator>
+<lastBuildDate>Thu, 12 Feb 2026 05:00:00 GMT</lastBuildDate>
+<item>
+  <title>Post Title: Developing the Red Pitaya Golden Reference - Part 1</title>
+  <dc:creator>Stephen Browne-Pike</dc:creator>
+  <link>https://DesignControlPowerConvertersMD.github.io/posts/FirstPost/</link>
+  <description><![CDATA[ 
+
+
+
+
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>AI Assistance Disclosure
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>This blog post was created with assistance from Claude (Anthropic’s AI). While AI helped with content generation and technical writing, all technical content has been reviewed for accuracy, and the concepts, designs, and implementations are based on my own work and expertise.</p>
+</div>
+</div>
+<section id="introduction" class="level2" data-number="1">
+<h2 data-number="1" class="anchored" data-anchor-id="introduction"><span class="header-section-number">1</span> Introduction</h2>
+<p>This series walks through setting up the Red Pitaya STEMlab 125-14 as a custom board in MATLAB HDL Coder. The goal is to create a “Golden Reference” - a proven Vivado baseline project that makes it easy to go from MATLAB control algorithm to running FPGA hardware.</p>
+<p>If you’ve ever tried integrating MATLAB-generated HDL into an existing FPGA design, you know it can be tedious. This Golden Reference handles all the Red Pitaya-specific infrastructure (clocks, interfaces, constraints) so HDL Coder can just drop in your generated IP and build a bitstream.</p>
+</section>
+<section id="target-hardware-red-pitaya-stemlab-125-14-z7020" class="level2" data-number="2">
+<h2 data-number="2" class="anchored" data-anchor-id="target-hardware-red-pitaya-stemlab-125-14-z7020"><span class="header-section-number">2</span> Target Hardware: Red Pitaya STEMlab 125-14 Z7020</h2>
+<p>This series focuses specifically on the <strong>Red Pitaya STEMlab 125-14 Low Noise</strong> variant based on the Xilinx Zynq 7020 SoC. This platform offers:</p>
+<ul>
+<li><strong>Zynq Z-7020</strong> FPGA with dual-core ARM Cortex-A9 processor</li>
+<li><strong>125 MS/s sampling rate</strong> with 14-bit ADC/DAC resolution</li>
+<li><strong>Low noise performance</strong> ideal for precision measurement and control</li>
+<li><strong>Extensible I/O</strong> through extension connectors</li>
+<li><strong>Linux-based operating system</strong> for high-level control and data processing</li>
+</ul>
+<p>For detailed hardware specifications and documentation, refer to the official <a href="https://redpitaya.readthedocs.io/en/latest/developerGuide/hardware/ORIG_GEN/125-14_Z7020/top.html">Red Pitaya STEMlab 125-14 Z7020 Hardware Guide</a>.</p>
+</section>
+<section id="red-pitaya-fpga-project-repository" class="level2" data-number="3">
+<h2 data-number="3" class="anchored" data-anchor-id="red-pitaya-fpga-project-repository"><span class="header-section-number">3</span> Red Pitaya FPGA Project Repository</h2>
+<p>The Red Pitaya ecosystem provides open-source FPGA projects as a starting point for custom development. The official FPGA repository is located at:</p>
+<p><strong><a href="https://github.com/RedPitaya/RedPitaya-FPGA">RedPitaya/RedPitaya-FPGA</a></strong></p>
+<p>For this series, we’ll be working with the <strong>v0.94</strong> project files located in:</p>
+<pre><code>RedPitaya-FPGA/prj/v0.94/</code></pre>
+<p>This version provides a stable baseline that includes:</p>
+<ul>
+<li>Complete Vivado project files for the Zynq 7020</li>
+<li>AXI4 interface definitions for PS-PL communication</li>
+<li>Reference IP cores for ADC/DAC control</li>
+<li>FPGA pin constraints and timing specifications</li>
+<li>Default bitstream configurations</li>
+</ul>
+<section id="key-repository-structure" class="level3" data-number="3.1">
+<h3 data-number="3.1" class="anchored" data-anchor-id="key-repository-structure"><span class="header-section-number">3.1</span> Key Repository Structure</h3>
+<p>Understanding the repository structure is essential for extending the baseline design:</p>
+<ul>
+<li><strong><code>prj/v0.94/project/</code></strong> - Vivado project files and build scripts</li>
+<li><strong><code>prj/v0.94/rtl/</code></strong> - RTL source files (Verilog/VHDL)</li>
+<li><strong><code>prj/v0.94/ip/</code></strong> - Custom IP core definitions</li>
+<li><strong><code>prj/v0.94/cfg/</code></strong> - Device tree and configuration files</li>
+<li><strong><code>prj/v0.94/sdc/</code></strong> - Version-specific timing constraint files (red_pitaya_Z20.xdc)</li>
+<li><strong><code>sdc/</code></strong> - Common timing constraints shared across all variants (red_pitaya.xdc)</li>
+</ul>
+</section>
+</section>
+<section id="what-is-a-golden-reference" class="level2" data-number="4">
+<h2 data-number="4" class="anchored" data-anchor-id="what-is-a-golden-reference"><span class="header-section-number">4</span> What is a Golden Reference?</h2>
+<p>In this series, a “Golden Reference” is a pre-configured Vivado project that works reliably with MATLAB HDL Coder’s custom board workflow. Think of it as a proven baseline that handles all the Red Pitaya-specific setup so you can focus on your control algorithm.</p>
+<p>The Golden Reference includes:</p>
+<ul>
+<li>Red Pitaya registered as a Custom Board in HDL Coder</li>
+<li>Pre-configured Processing System (clocks, AXI interfaces, peripherals)</li>
+<li>Working ADC/DAC interfaces and pin constraints</li>
+<li>System bus infrastructure for connecting custom IP</li>
+<li>Timing constraints and build scripts</li>
+</ul>
+<p>Instead of recreating the entire FPGA project each time you want to test a new algorithm, HDL Coder drops your generated IP into this proven baseline. The infrastructure is already validated, so you’re only debugging your control logic, not the platform integration.</p>
+<section id="hdl-coder-custom-board-workflow" class="level3" data-number="4.1">
+<h3 data-number="4.1" class="anchored" data-anchor-id="hdl-coder-custom-board-workflow"><span class="header-section-number">4.1</span> HDL Coder Custom Board Workflow</h3>
+<p>This series follows MathWorks’ recommended workflow for integrating custom FPGA boards with HDL Coder. Specifically, we’ll implement the <strong>“Define and Register Custom Board and Reference Design for AMD Zynq Workflow”</strong> as documented in:</p>
+<ul>
+<li><a href="https://www.mathworks.com/help/hdlcoder/ug/define-and-register-custom-board-and-reference-design-for-zynq-workflow.html">MathWorks HDL Coder Documentation</a></li>
+<li>HDL Coder User’s Guide, Chapter 39: “Hardware-Software Codesign” (pages 2165-2344)</li>
+</ul>
+<p>The workflow involves:</p>
+<ol type="1">
+<li><strong>Defining a Custom Board</strong> - Registering the Red Pitaya hardware with HDL Coder (board interface plugin)</li>
+<li><strong>Creating a Reference Design</strong> - Building a base Vivado project that HDL Coder can populate with generated IP</li>
+<li><strong>Integration</strong> - Configuring how MATLAB-generated HDL connects to the reference design</li>
+<li><strong>Verification</strong> - Testing the complete workflow from MATLAB algorithm to FPGA bitstream</li>
+</ol>
+<p>This approach leverages HDL Coder’s built-in support for Zynq SoCs, automatically handling PS configuration, AXI interface generation, and bitstream creation.</p>
+</section>
+</section>
+<section id="series-roadmap" class="level2" data-number="5">
+<h2 data-number="5" class="anchored" data-anchor-id="series-roadmap"><span class="header-section-number">5</span> Series Roadmap</h2>
+<p>Here’s what we’ll cover in this series:</p>
+<ol type="1">
+<li><strong>Understanding the v0.94 Baseline</strong> (this post) - What files matter and how they work</li>
+<li><strong>Custom Board Setup</strong> - Registering Red Pitaya in HDL Coder</li>
+<li><strong>MATLAB Algorithm to HDL</strong> - Simple PI controller example</li>
+<li><strong>Integration and Build</strong> - Getting HDL Coder IP into the Vivado project</li>
+<li><strong>Hardware Testing</strong> - Running the design on actual Red Pitaya hardware</li>
+</ol>
+</section>
+<section id="prerequisites" class="level2" data-number="6">
+<h2 data-number="6" class="anchored" data-anchor-id="prerequisites"><span class="header-section-number">6</span> Prerequisites</h2>
+<p>To follow along with this series, I am using:</p>
+<section id="software" class="level3" data-number="6.1">
+<h3 data-number="6.1" class="anchored" data-anchor-id="software"><span class="header-section-number">6.1</span> Software</h3>
+<ul>
+<li>MATLAB R2025b with HDL Coder, HDL Verifier, Simulink Coder, MATLAB Coder, and Fixed-Point Designer toolboxes (I may be missing a few)</li>
+<li>Xilinx Vivado 2024.1 (recommended install for HDL Coder in MATLAB 2025b)</li>
+<li>Git for repository management</li>
+</ul>
+</section>
+<section id="hardware" class="level3" data-number="6.2">
+<h3 data-number="6.2" class="anchored" data-anchor-id="hardware"><span class="header-section-number">6.2</span> Hardware</h3>
+<ul>
+<li>Red Pitaya STEMlab 125-14 Low Noise (Z7020 variant)</li>
+<li>Digilent HS-2 (for HDL Verifier and programming)</li>
+<li>Ethernet for local connection</li>
+<li>USB-micro for connection to CON for debugging</li>
+<li>Oscilloscope and signal generator for validation</li>
+</ul>
+</section>
+<section id="knowledge" class="level3" data-number="6.3">
+<h3 data-number="6.3" class="anchored" data-anchor-id="knowledge"><span class="header-section-number">6.3</span> Knowledge</h3>
+<ul>
+<li>None but it helps to know MATLAB</li>
+</ul>
+</section>
+</section>
+<section id="understanding-the-v0.94-baseline-architecture" class="level2" data-number="7">
+<h2 data-number="7" class="anchored" data-anchor-id="understanding-the-v0.94-baseline-architecture"><span class="header-section-number">7</span> Understanding the v0.94 Baseline Architecture</h2>
+<p>Before we can integrate MATLAB-generated HDL code into the Red Pitaya platform, we must understand the existing FPGA architecture. The v0.94 project consists of five critical files that define the complete system.</p>
+<section id="file-hierarchy-and-relationships" class="level3" data-number="7.1">
+<h3 data-number="7.1" class="anchored" data-anchor-id="file-hierarchy-and-relationships"><span class="header-section-number">7.1</span> File Hierarchy and Relationships</h3>
+<p>The Red Pitaya FPGA design follows a hierarchical structure:</p>
+<pre><code>red_pitaya_top_Z20.sv (Top-Level Module)
+    ├── red_pitaya_ps.sv (PS Wrapper)
+    │   └── system.bd (Block Design - created by systemZ20_14.tcl)
+    │       ├── processing_system7 (Zynq PS)
+    │       ├── axi_protocol_converter
+    │       ├── proc_sys_reset
+    │       └── xadc_wiz
+    ├── red_pitaya_pll (Clock Generation)
+    ├── Application Modules
+    │   ├── red_pitaya_hk (House Keeping)
+    │   ├── red_pitaya_ams (Analog Mixed Signals)
+    │   ├── rp_scope_com (Oscilloscope)
+    │   ├── red_pitaya_asg (Signal Generator)
+    │   ├── red_pitaya_pid (PID Controller)
+    │   └── red_pitaya_daisy (Serial Link)
+    └── Constraints
+        ├── red_pitaya_Z20.xdc (Pin assignments &amp; clocks)
+        └── red_pitaya.xdc (Timing constraints)</code></pre>
+</section>
+<section id="key-design-files" class="level3" data-number="7.2">
+<h3 data-number="7.2" class="anchored" data-anchor-id="key-design-files"><span class="header-section-number">7.2</span> Key Design Files</h3>
+<section id="systemz20_14.tcl---processing-system-configuration" class="level4" data-number="7.2.1">
+<h4 data-number="7.2.1" class="anchored" data-anchor-id="systemz20_14.tcl---processing-system-configuration"><span class="header-section-number">7.2.1</span> systemZ20_14.tcl - Processing System Configuration</h4>
+<p>This Tcl script creates the Zynq Processing System (PS) block design in Vivado IP Integrator. Key configurations include:</p>
+<p><strong>Target Device:</strong> - Part: <code>xc7z020clg400-1</code> (Zynq-7020, CLG400 package, speed grade -1) - Vivado Version: 2020.1</p>
+<p><strong>Clock Outputs (FCLK):</strong> - <strong>FCLK_CLK0</strong>: 125 MHz - Main FPGA fabric clock - <strong>FCLK_CLK1</strong>: 250 MHz - High-speed operations - <strong>FCLK_CLK2</strong>: 50 MHz - Lower-speed peripherals - <strong>FCLK_CLK3</strong>: 200 MHz - IDELAY calibration and XADC access</p>
+<p><strong>AXI Interfaces:</strong> - <strong>M_AXI_GP0</strong>: 32-bit General Purpose Master @ 125 MHz (PS → PL register access) - <strong>M_AXI_GP1</strong>: 32-bit General Purpose Master @ 200 MHz (XADC access) - <strong>S_AXI_HP0-HP3</strong>: Four 64-bit High Performance Slave ports (PL → DDR memory)</p>
+<p><strong>Memory Map:</strong></p>
+<pre><code>0x40000000 - 0x7FFFFFFF: PL peripherals (via M_AXI_GP0)
+0x83C00000 - 0x83C0FFFF: XADC registers
+0x00000000 - 0x1FFFFFFF: DDR memory (via HP ports)</code></pre>
+<p><strong>Enabled PS Peripherals:</strong> - Gigabit Ethernet (MIO 16-27) - USB 0 (MIO 28-39) - SD Card 0 (MIO 40-47) - UART 0 &amp; 1 (console/debugging) - SPI 0 &amp; 1 (DAC control, extension) - I2C 0 (MIO 50-51) - GPIO (EMIO - routed to FPGA fabric) - CAN0 &amp; CAN1</p>
+</section>
+<section id="red_pitaya_top_z20.sv---top-level-fpga-module" class="level4" data-number="7.2.2">
+<h4 data-number="7.2.2" class="anchored" data-anchor-id="red_pitaya_top_z20.sv---top-level-fpga-module"><span class="header-section-number">7.2.2</span> red_pitaya_top_Z20.sv - Top-Level FPGA Module</h4>
+<p>The top-level SystemVerilog module connects the PS with all Programmable Logic (PL) application modules. The architecture diagram from the source code illustrates the signal flow:</p>
+<pre><code>                      ┌─────────┐
+   PS DDR ◄──────────►│   PS    │
+   PS MIO ◄──────────►│  ARM    │◄────┐
+   PS CLK ────────────►│ (Zynq)  │     │
+                      └─────────┘     │ AXI/System Bus
+                                      │
+                      ┌─────────┐     │
+           ┌──────────►│  SCOPE  │◄────┤
+           │          └─────────┘     │
+           │                          │
+   ┌───────┴──────┐    ┌─────────┐   │
+ADC│              │────►│   PID   │◄──┤
+───►│   ANALOG    │    └─────────┘   │
+DAC│              │◄─┐                │
+◄──┤  (ADC/DAC    │  │  ┌─────────┐  │
+   │   Interface) │  └──┤   ASG   │◄─┤
+   └──────────────┘     └─────────┘  │
+                                     │
+   ┌──────────────┐                  │
+RX ─►   DAISY     │◄─────────────────┘
+TX◄─┤ (SATA Link) │
+   └──────────────┘</code></pre>
+<p><strong>Key Module Parameters:</strong></p>
+<ul>
+<li><code>GITH</code>: Git hash identifier for version tracking</li>
+<li><code>MNA = 2</code>: Number of ADC acquisition channels</li>
+<li><code>MNG = 2</code>: Number of DAC generator channels</li>
+<li><code>DWE = 11</code>: Expansion connector data width</li>
+</ul>
+<p><strong>PLL and Clock Generation:</strong></p>
+<p>The Red Pitaya design uses a critical PLL block (<code>red_pitaya_pll</code>) that generates all system clocks from a single 125 MHz differential input sourced from the ADC clock output. This ensures all FPGA operations are phase-locked to the ADC sampling.</p>
+<p><strong>PLL Input:</strong></p>
+<ul>
+<li>125 MHz differential from LTC2145 ADC (external reference)</li>
+</ul>
+<p><strong>PLL Outputs:</strong></p>
+<ul>
+<li><code>pll_adc_clk</code>: <strong>125 MHz</strong> - Primary data processing clock (synchronized to ADC)</li>
+<li><code>pll_dac_clk_1x</code>: <strong>125 MHz</strong> - DAC parallel data clock</li>
+<li><code>pll_dac_clk_2x</code>: <strong>250 MHz</strong> - DAC serialization clock (2x for DDR output)</li>
+<li><code>pll_dac_clk_2p</code>: <strong>250 MHz @ -45°</strong> - DAC output clock with phase shift for interleaved mode timing</li>
+<li><code>pll_ser_clk</code>: High-speed serial clock for Daisy chain board linking</li>
+<li><code>pll_pwm_clk</code>: PWM/PDM clock for slow analog outputs</li>
+</ul>
+<p>Each clock passes through a BUFG (global clock buffer) before distribution to minimize skew across the FPGA.</p>
+<p><strong>Reset Sequencing:</strong></p>
+<p>After the PLL locks, the design holds all modules in reset for 64 additional clock cycles. This delay ensures clock networks are fully settled before logic begins operating, preventing glitches during startup.</p>
+<p><strong>System Bus Architecture:</strong></p>
+<p>The system bus provides a simple memory-mapped interface for ARM-to-FPGA communication. It breaks the address space into 8 regions, with clock domain crossing (CDC) logic handling the transition between PS (125 MHz FCLK) and PL (125 MHz ADC clock) domains.</p>
+<p><strong>Module Assignments:</strong></p>
+<ul>
+<li><code>sys[0]</code>: House Keeping (LED, GPIO, configuration)</li>
+<li><code>sys[1]</code>: Oscilloscope</li>
+<li><code>sys[2]</code>: Arbitrary Signal Generator</li>
+<li><code>sys[3]</code>: PID Controller</li>
+<li><code>sys[4]</code>: Analog Mixed Signals (PWM DAC)</li>
+<li><code>sys[5]</code>: Daisy Chain</li>
+<li><code>sys[6]</code>: Reserved (future custom IP - <strong>this is where we’ll add our MATLAB-generated modules</strong>)</li>
+<li><code>sys[7]</code>: Reserved</li>
+</ul>
+<p><strong>ADC Interface:</strong></p>
+<p>The <code>red_pitaya_top_Z20.sv</code> module is designed for Red Pitaya boards featuring the Zynq 7020 FPGA. This includes both the <strong>STEMlab 122.88-16 (16-bit ADC)</strong> and the <strong>STEMlab 125-14 Z7020 Low Noise (14-bit ADC)</strong>.</p>
+<p>To accommodate both, the FPGA input bus is standardized to 16 bits:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5" style="background: #f1f3f5;"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb5-1"><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">input</span>  <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">logic</span> [MNA<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">-1</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] [<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">16-1</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] adc_dat_i,  <span class="co" style="color: #5E5E5E;
+background-color: null;
+font-style: inherit;">// ADC data</span></span></code></pre></div></div>
+<p>Data Alignment:</p>
+<ul>
+<li><strong>16-bit Variant:</strong> All 16 bits carry valid data.</li>
+<li><strong>14-bit Variant:</strong> The 14-bit ADC data is MSB-aligned within the 16-bit bus. The valid data occupies bits <code>[15:2]</code>, while the lowest two bits (<code>[1:0]</code>) are reserved (typically tied to 0 or unused).</li>
+</ul>
+<p>The ADC outputs unsigned binary data, but the FPGA design converts this to signed two’s complement for easier signal processing:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6" style="background: #f1f3f5;"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb6-1">adc_dat[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>] &lt;= {adc_dat_raw[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">15</span>], ~adc_dat_raw[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]};</span>
+<span id="cb6-2">adc_dat[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>] &lt;= {adc_dat_raw[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">15</span>], ~adc_dat_raw[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span>][<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">14</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]};</span></code></pre></div></div>
+<p>This conversion inverts all bits except the MSB, transforming the unsigned range (0 to 16383) into a signed range (-8192 to +8191). The result is:</p>
+<ul>
+<li><p><strong>For 16-bit hardware:</strong> This correctly inverts the lower 15 bits of the full signal.</p></li>
+<li><p><strong>For 14-bit hardware:</strong> This preserves the sign bit (bit 15) and inverts the data bits (14 down to 2). This effectively treats the 14-bit signal as a 16-bit signal with padded LSBs, ensuring the signal magnitude is scaled correctly for the internal processing logic (which expects full-scale 16-bit values).</p></li>
+</ul>
+<p><strong>DAC Interface:</strong></p>
+<p>The outputs drive an AD9767 dual 14-bit DAC. The FPGA performs the reverse transformation - converting signed two’s complement back to unsigned for the DAC hardware:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7" style="background: #f1f3f5;"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb7-1">dac_dat_a &lt;= {dac_a[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">13</span>], ~dac_a[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]};</span>
+<span id="cb7-2">dac_dat_b &lt;= {dac_b[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">13</span>], ~dac_b[<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">12</span>:<span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">0</span>]};</span></code></pre></div></div>
+<p><strong>Interleaved Mode and Overclocking:</strong></p>
+<p>Here’s where the Red Pitaya design gets interesting. The AD9767 is specified for <strong>125 MS/s</strong> operation, but the Red Pitaya actually runs it in <strong>interleaved mode</strong> at an effective rate of <strong>250 MS/s</strong> - they’re overclocking the DAC!</p>
+<p>In interleaved mode, the AD9767 treats the single 14-bit data bus as time-multiplexed data for both DAC channels. The data is presented on a single set of pins, and the DAC internally routes alternating samples to DAC1 and DAC2 based on the clock edges. This effectively doubles the update rate to 250 MS/s.</p>
+<p>To achieve 250 MS/s in interleaved mode, the FPGA must drive the interface beyond the AD9767’s standard specifications. While the datasheet rates the device for 125 MSPS, the design successfully overclocks the digital interface by driving:</p>
+<ul>
+<li><strong>IQCLK</strong> (data clock) at 250 MHz (double the rated 125 MHz)</li>
+<li><strong>IQWRT</strong> synchronized to latch data at this higher rate</li>
+<li>Proper phase relationship between IQCLK and IQWRT for reliable operation</li>
+</ul>
+<p>While the input interface is overclocked to 250 MHz, the AD9767 internally divides this clock by two, so the actual DAC cores update at a safe 125 MSPS.</p>
+<p>The critical timing requirement is that IQCLK must arrive at the DAC with the optimal phase relationship to ensure both output channels latch data correctly. This is why the PLL generates <code>pll_dac_clk_2p</code> at <strong>250 MHz with a -45° phase shift</strong> - this phase offset positions the clock edges optimally relative to the data transitions, ensuring reliable interleaved operation even when overclocking beyond the DAC’s rated specification.</p>
+<p>The ODDR (Output Double Data Rate) primitives serialize the parallel data at 250 MHz, presenting alternating samples for DAC1 and DAC2 on each clock cycle.</p>
+</section>
+<section id="red_pitaya_ps.sv---ps-wrapper-module" class="level4" data-number="7.2.3">
+<h4 data-number="7.2.3" class="anchored" data-anchor-id="red_pitaya_ps.sv---ps-wrapper-module"><span class="header-section-number">7.2.3</span> red_pitaya_ps.sv - PS Wrapper Module</h4>
+<p>This module wraps the Vivado block design created by <code>systemZ20_14.tcl</code> and acts as the interface between the ARM processor and the FPGA fabric. It provides:</p>
+<p><strong>AXI-to-SystemBus Translation:</strong></p>
+<p>The PS exposes an AXI4 GP0 interface for register access, but most of the Red Pitaya application modules use a simpler custom system bus protocol. This wrapper converts between the two, making it easier to add custom logic without dealing with full AXI complexity.</p>
+<p><strong>AXI Master Interfaces for DDR Access:</strong></p>
+<p>Four 64-bit AXI master ports allow FPGA modules to read/write DDR memory directly:</p>
+<ul>
+<li><code>axi0_sys</code>, <code>axi1_sys</code>: Used by the oscilloscope for ADC data storage</li>
+<li><code>axi2_sys</code>, <code>axi3_sys</code>: Used by the signal generator for waveform playback</li>
+</ul>
+<p>These interfaces run on different clocks (<code>adc_clk</code> for scope, <code>dac_axi_clk</code> for generator) to match their respective data sources.</p>
+</section>
+<section id="red_pitaya_z20.xdc---pin-location-constraints" class="level4" data-number="7.2.4">
+<h4 data-number="7.2.4" class="anchored" data-anchor-id="red_pitaya_z20.xdc---pin-location-constraints"><span class="header-section-number">7.2.4</span> red_pitaya_Z20.xdc - Pin Location Constraints</h4>
+<p>This XDC file maps every signal in the top-level module to physical FPGA pins. Key assignments include:</p>
+<p><strong>ADC Interface (BANK 35, LVCMOS18):</strong></p>
+<ul>
+<li>ADC0 Data[15:0]: Pins V17, U17, Y17, …, V16</li>
+<li>ADC1 Data[15:0]: Pins T17, R16, R18, …, Y18</li>
+<li>ADC Clock Input: Differential pair U18/U19 (DIFF_HSTL_I_18)</li>
+<li>ADC CDCS (Clock Duty Cycle Stabilizer): V18</li>
+</ul>
+<p><strong>DAC Interface (BANK 33, LVCMOS33):</strong></p>
+<ul>
+<li>DAC Data[13:0]: Pins M19, M20, L19, …, D19</li>
+<li>DAC Control Signals:
+<ul>
+<li><code>dac_wrt_o</code>: M17 (write strobe)</li>
+<li><code>dac_sel_o</code>: N16 (channel select A/B)</li>
+<li><code>dac_clk_o</code>: M18 (250 MHz output clock)</li>
+<li><code>dac_rst_o</code>: N15 (reset)</li>
+</ul></li>
+</ul>
+<p><strong>Expansion Connector (BANK 33, LVCMOS33):</strong></p>
+<ul>
+<li>8 differential pairs: exp_p_io[7:0], exp_n_io[7:0]</li>
+<li>Pins G17/G18, H16/H17, J18/H18, …, M14/M15</li>
+<li>8 mA drive strength, fast slew rate</li>
+</ul>
+<p>I want to note that this design does not expose the GPIO that are connected and routed exp_p_io[10:8] and exp_n_io[10:8].</p>
+<p><strong>Timing Constraints:</strong></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8" style="background: #f1f3f5;"><pre class="sourceCode tcl code-with-copy"><code class="sourceCode tcl"><span id="cb8-1">create_clock<span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -period</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8.138</span><span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -name</span> adc_clk <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_ports adc_clk_i<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span><span class="dv" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">1</span><span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]]</span></span>
+<span id="cb8-2">set_input_delay<span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -clock</span> adc_clk <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">6.000</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_ports adc_dat_i<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>*<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">][</span>*<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]]</span></span></code></pre></div></div>
+<p>The ADC clock constraint specifies an 8.138 ns period (approximately 122.88 MHz), with input data arriving 6 ns after the clock edge. This timing margin accounts for PCB trace delays and ADC output delays.</p>
+</section>
+<section id="red_pitaya.xdc---timing-and-cdc-constraints" class="level4" data-number="7.2.5">
+<h4 data-number="7.2.5" class="anchored" data-anchor-id="red_pitaya.xdc---timing-and-cdc-constraints"><span class="header-section-number">7.2.5</span> red_pitaya.xdc - Timing and CDC Constraints</h4>
+<p>This file contains timing constraints common to all Red Pitaya variants. The most critical constraints are:</p>
+<p><strong>Clock Domain Crossing (CDC):</strong></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9" style="background: #f1f3f5;"><pre class="sourceCode tcl code-with-copy"><code class="sourceCode tcl"><span id="cb9-1">set_max_delay<span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -datapath_only</span> <span class="fl" style="color: #AD0000;
+background-color: null;
+font-style: inherit;">8.000</span><span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -from</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_pins sys_bus_interconnect/...<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span></span>
+<span id="cb9-2">                                    -to <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_pins sys_bus_interconnect/...<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span></span></code></pre></div></div>
+<p>These constraints limit signal propagation delay to 8 ns across the CDC synchronizers between PS and PL clock domains. Without these constraints, Vivado’s timing analysis might incorrectly report violations or miss real metastability risks.</p>
+<p><strong>False Path Declarations:</strong></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10" style="background: #f1f3f5;"><pre class="sourceCode tcl code-with-copy"><code class="sourceCode tcl"><span id="cb10-1">set_false_path<span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -from</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_clocks adc_clk<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span><span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -to</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_clocks dac_clk_o<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span></span>
+<span id="cb10-2">set_false_path<span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -from</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_clocks clk_fpga_0<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span><span class="ot" style="color: #003B4F;
+background-color: null;
+font-style: inherit;"> -to</span> <span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">[</span>get_clocks ser_clk<span class="kw" style="color: #003B4F;
+background-color: null;
+font-weight: bold;
+font-style: inherit;">]</span></span></code></pre></div></div>
+<p>These directives tell Vivado to ignore timing paths between asynchronous clock domains that are properly synchronized through CDC logic.</p>
+</section>
+</section>
+<section id="key-takeaways-from-the-v0.94-baseline" class="level3" data-number="7.3">
+<h3 data-number="7.3" class="anchored" data-anchor-id="key-takeaways-from-the-v0.94-baseline"><span class="header-section-number">7.3</span> Key Takeaways from the v0.94 Baseline</h3>
+<p>Now that we’ve walked through the five critical files, here are the important aspects to remember:</p>
+<p><strong>ADC/DAC Data Format:</strong></p>
+<ul>
+<li>ADC produces 14-bit unsigned data at 125 MS/s</li>
+<li>FPGA converts to 16-bit signed two’s complement (provides 2 bits of headroom for internal calculations)</li>
+<li>When interfacing with application modules, the data is truncated back to 14 bits by dropping the two padded bits [1:0]</li>
+<li>DAC operates in interleaved mode at an effective 250 MS/s (overclocked from 125 MS/s spec)</li>
+<li>DAC receives 14-bit unsigned data after conversion back from signed</li>
+</ul>
+<p><strong>Clocking:</strong></p>
+<ul>
+<li>Everything is phase-locked to the 125 MHz ADC clock via the PLL</li>
+<li>The PLL generates multiple clocks (125 MHz, 250 MHz, etc.) for different subsystems</li>
+<li>All clocks pass through BUFGs to maintain low skew across the FPGA</li>
+</ul>
+<p><strong>System Architecture:</strong></p>
+<ul>
+<li>PS (ARM) handles high-level control and data management</li>
+<li>PL (FPGA) handles real-time signal processing at 125 MS/s</li>
+<li>System bus provides simple register access between ARM and custom modules</li>
+<li>AXI HP ports enable direct DDR access for high-throughput data</li>
+</ul>
+<p><strong>Hardware Resources:</strong></p>
+<ul>
+<li>Zynq 7020: ~53,200 LUTs, ~106,400 flip-flops, 220 DSP slices</li>
+<li>Room for custom signal processing alongside the existing modules</li>
+</ul>
+<p>This baseline gives us a working reference point. In Part 2, we’ll see how the Golden Reference modifies this structure for HDL Coder integration.</p>
+</section>
+</section>
+<section id="next-steps" class="level2" data-number="8">
+<h2 data-number="8" class="anchored" data-anchor-id="next-steps"><span class="header-section-number">8</span> Next Steps</h2>
+<p>In Part 2, we’ll cover:</p>
+<ul>
+<li>Registering Red Pitaya as a Custom Board in HDL Coder</li>
+<li>Setting up the Golden Reference Vivado project structure</li>
+<li>Creating the system bus interface wrapper for MATLAB IP</li>
+<li>Making the modified project files available for download</li>
+</ul>
+<p>Once the Golden Reference is set up, you’ll be able to go from a MATLAB control algorithm to an FPGA bitstream with a lot less manual integration work.</p>
+</section>
+<section id="list-of-acronyms" class="level2" data-number="9">
+<h2 data-number="9" class="anchored" data-anchor-id="list-of-acronyms"><span class="header-section-number">9</span> List of Acronyms</h2>
+<ul>
+<li><strong>ADC</strong>: Analog-to-Digital Converter</li>
+<li><strong>AMS</strong>: Analog Mixed Signals</li>
+<li><strong>ARM</strong>: Advanced RISC Machine (processor architecture)</li>
+<li><strong>ASG</strong>: Arbitrary Signal Generator</li>
+<li><strong>AXI</strong>: Advanced eXtensible Interface</li>
+<li><strong>BUFG</strong>: Global Clock Buffer</li>
+<li><strong>CAN</strong>: Controller Area Network</li>
+<li><strong>CDC</strong>: Clock Domain Crossing</li>
+<li><strong>CDCS</strong>: Clock Duty Cycle Stabilizer</li>
+<li><strong>DAC</strong>: Digital-to-Analog Converter</li>
+<li><strong>DDR</strong>: Double Data Rate (memory)</li>
+<li><strong>DSP</strong>: Digital Signal Processing</li>
+<li><strong>EMIO</strong>: Extended Multiplexed I/O</li>
+<li><strong>FCLK</strong>: Fabric Clock</li>
+<li><strong>FPGA</strong>: Field-Programmable Gate Array</li>
+<li><strong>GPIO</strong>: General Purpose Input/Output</li>
+<li><strong>GP</strong>: General Purpose (AXI port)</li>
+<li><strong>HDL</strong>: Hardware Description Language</li>
+<li><strong>HP</strong>: High Performance (AXI port)</li>
+<li><strong>I2C</strong>: Inter-Integrated Circuit</li>
+<li><strong>IP</strong>: Intellectual Property (hardware module)</li>
+<li><strong>LUT</strong>: Look-Up Table</li>
+<li><strong>MIO</strong>: Multiplexed I/O</li>
+<li><strong>ODDR</strong>: Output Double Data Rate</li>
+<li><strong>PDM</strong>: Pulse Density Modulation</li>
+<li><strong>PID</strong>: Proportional-Integral-Derivative (controller)</li>
+<li><strong>PL</strong>: Programmable Logic</li>
+<li><strong>PLL</strong>: Phase-Locked Loop</li>
+<li><strong>PS</strong>: Processing System</li>
+<li><strong>PWM</strong>: Pulse Width Modulation</li>
+<li><strong>RTL</strong>: Register Transfer Level</li>
+<li><strong>SoC</strong>: System on Chip</li>
+<li><strong>SPI</strong>: Serial Peripheral Interface</li>
+<li><strong>UART</strong>: Universal Asynchronous Receiver/Transmitter</li>
+<li><strong>USB</strong>: Universal Serial Bus</li>
+<li><strong>XADC</strong>: Xilinx Analog-to-Digital Converter</li>
+</ul>
+</section>
+<section id="resources" class="level2" data-number="10">
+<h2 data-number="10" class="anchored" data-anchor-id="resources"><span class="header-section-number">10</span> Resources</h2>
+<ul>
+<li><a href="https://github.com/RedPitaya/RedPitaya-FPGA">Red Pitaya FPGA GitHub Repository</a></li>
+<li><a href="https://redpitaya.readthedocs.io/en/latest/developerGuide/hardware/ORIG_GEN/125-14_Z7020/top.html">Red Pitaya STEMlab 125-14 Z7020 Documentation</a></li>
+<li><a href="https://www.mathworks.com/help/hdlcoder/">MathWorks HDL Coder User’s Guide</a></li>
+<li><a href="https://www.xilinx.com/support/documentation/user_guides/ug585-Zynq-7000-TRM.pdf">Xilinx Zynq-7000 Technical Reference Manual</a></li>
+<li><a href="https://www.analog.com/media/en/technical-documentation/data-sheets/AD9763_9765_9767.pdf">AD9767 DAC Datasheet</a></li>
+</ul>
+<hr>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span>About AI Assistance
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>This content was developed with assistance from Claude (Anthropic’s AI) to help with technical writing and content organization. All technical details, design decisions, and implementations reflect my own engineering work and have been carefully reviewed for accuracy before publication.</p>
+</div>
+</div>
+
+
+</section>
+
+ ]]></description>
+  <category>Red Pitaya</category>
+  <category>MATLAB</category>
+  <category>FPGA</category>
+  <category>Golden Reference</category>
+  <guid>https://DesignControlPowerConvertersMD.github.io/posts/FirstPost/</guid>
+  <pubDate>Thu, 12 Feb 2026 05:00:00 GMT</pubDate>
+  <media:content url="https://DesignControlPowerConvertersMD.github.io/posts/FirstPost/Red-Pitaya-STEMlab-125-14-Bare-OEM-vertikalno.jpg" medium="image" type="image/jpeg"/>
+</item>
+</channel>
+</rss>
